@@ -1,0 +1,861 @@
+openapi: 3.0.6
+info:
+  title: Lesson Goat API
+  version: "1.0.0"
+  description: >
+    The Lesson Goat API for the interactive tutoring platform. Supports
+    authentication, user management, room orchestration, session recording,
+    lesson plans, and monitoring endpoints. This spec aims to be a stable v1
+    reference for backend and SDK developers.
+  contact:
+    name: API Support
+    email: support@lesson-goat.com
+    url: https://lesson-goat.com/support
+
+servers:
+  - url: https://api.lesson-goat.com/v1
+    description: Production
+  - url: https://staging.lesson-goat.com/v1
+    description: Staging
+
+tags:
+  - name: Authentication
+    description: Login, token refresh, logout and session-related endpoints.
+  - name: Users
+    description: Create, view and manage tutors/students and their profiles.
+  - name: Room Management
+    description: Create, join, update and close interactive lesson rooms.
+  - name: Recording
+    description: Start, stop, list and fetch session recordings.
+  - name: Lesson Plans
+    description: Create and assign lesson plans and templates.
+  - name: Monitoring
+    description: Health checks and basic metrics endpoints.
+
+paths:
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: User login (email + password)
+      description: Authenticate a user and receive an access and refresh token pair (JWT).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        "200":
+          description: Authentication successful — returns access and refresh tokens.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        "400":
+          description: Malformed request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh access token
+      description: Use a valid refresh token to obtain a new access token. Refresh tokens are long-lived and must be kept secure.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        "200":
+          description: Refresh successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        "401":
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout current session
+      description: Revoke the provided refresh token (if supported) and optionally blacklist current access token.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  description: Refresh token to revoke (optional)
+      responses:
+        "204":
+          description: Successfully logged out (no content)
+        "401":
+          description: Unauthorized - invalid/expired access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users:
+    post:
+      tags:
+        - Users
+      summary: Create a new user (student or tutor)
+      description: Create a new account. Use role to distinguish tutor vs student. Passwords must meet security policy.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        "201":
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        "400":
+          description: Validation errors
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        description: Unique user identifier
+        schema:
+          type: string
+    get:
+      tags:
+        - Users
+      summary: Get user details
+      description: Fetch profile and basic role information for a user.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: User profile returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        "404":
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags:
+        - Users
+      summary: Update user profile
+      description: Update user's profile fields. Sensitive fields (role, email) may require higher privileges.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdateRequest'
+      responses:
+        "200":
+          description: Updated user profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+        - Users
+      summary: Delete user account
+      description: Soft-delete or permanently remove an account depending on policy.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: User deleted (no content)
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /rooms:
+    post:
+      tags:
+        - Room Management
+      summary: Create a lesson room
+      description: Create a new interactive room. Rooms support multiple camera streams and real-time collaboration tools.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoomCreateRequest'
+      responses:
+        "201":
+          description: Room created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomResponse'
+        "400":
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /rooms/{roomId}:
+    parameters:
+      - name: roomId
+        in: path
+        required: true
+        description: Room identifier
+        schema:
+          type: string
+    get:
+      tags:
+        - Room Management
+      summary: Get room details
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Room metadata and active participant list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomResponse'
+        "404":
+          description: Room not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags:
+        - Room Management
+      summary: Update room configuration
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoomUpdateRequest'
+      responses:
+        "200":
+          description: Updated room
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomResponse'
+    delete:
+      tags:
+        - Room Management
+      summary: Close room
+      description: Terminate an active room and optionally finalize recordings.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Room closed
+
+  /rooms/{roomId}/join:
+    post:
+      tags:
+        - Room Management
+      summary: Join a room
+      description: Add a participant to the room. Returns connection metadata (signaling info or token).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+            description: Room id to join
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+                  description: "participant role (tutor | student | observer)"
+      responses:
+        "200":
+          description: Joined successfully; returns connection info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connectionToken:
+                    type: string
+                    description: Short-lived token for RTC signaling
+                  signaling:
+                    type: object
+        "403":
+          description: Forbidden (capacity full or banned)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /rooms/{roomId}/leave:
+    post:
+      tags:
+        - Room Management
+      summary: Leave a room
+      description: Participant leaves the room; server updates presence and optionally persists attendee logs.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Left room
+
+  /rooms/{roomId}/recordings:
+    post:
+      tags:
+        - Recording
+      summary: Start recording in a room
+      description: Start or schedule a recording for the room. Recording may stream to an internal recorder or external storage.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordingStartRequest'
+      responses:
+        "201":
+          description: Recording started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingResponse'
+        "409":
+          description: Recording already in progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /recordings/{recordingId}:
+    parameters:
+      - name: recordingId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - Recording
+      summary: Get recording metadata
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Recording metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingResponse'
+        "404":
+          description: Recording not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+        - Recording
+      summary: Delete a recording
+      description: Permanently delete a recording resource (authorization required).
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Recording deleted
+
+  /recordings/{recordingId}/download:
+    get:
+      tags:
+        - Recording
+      summary: Download recording file
+      description: Retrieve a time-limited download URL or stream the recording (depending on implementation).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: recordingId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Temporary redirect to pre-signed download URL
+        "200":
+          description: Direct file stream (if supported)
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Recording not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /lessons:
+    post:
+      tags:
+        - Lesson Plans
+      summary: Create lesson plan
+      description: Create a reusable lesson plan or template which can be assigned to rooms or users.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LessonCreateRequest'
+      responses:
+        "201":
+          description: Lesson plan created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LessonResponse'
+        "400":
+          description: Invalid payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /lessons/{lessonId}:
+    parameters:
+      - name: lessonId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - Lesson Plans
+      summary: Get lesson plan details
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Lesson details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LessonResponse'
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags:
+        - Lesson Plans
+      summary: Update lesson plan
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LessonUpdateRequest'
+      responses:
+        "200":
+          description: Updated lesson
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LessonResponse'
+    delete:
+      tags:
+        - Lesson Plans
+      summary: Delete lesson plan
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Lesson deleted
+
+  /monitor/health:
+    get:
+      tags:
+        - Monitoring
+      summary: Health check
+      description: Simple endpoint to verify API liveness and readiness. Should be fast and unauthenticated.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ok"
+                  uptime:
+                    type: number
+                    description: Uptime in seconds
+                    example: 12345
+
+  /monitor/metrics:
+    get:
+      tags:
+        - Monitoring
+      summary: Basic metrics
+      description: Return high-level usage metrics and rate-limit counters (requires auth).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Metrics returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activeRooms:
+                    type: integer
+                  activeRecordings:
+                    type: integer
+                  requestRate:
+                    type: number
+                    description: Requests per second
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    # Authentication
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          description: Registered user email
+          example: user@example.com
+        password:
+          type: string
+          description: Plain-text password (sent over TLS)
+          example: Secret123!
+
+    RefreshRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+          description: Refresh token issued at login
+          example: eyJhbGciOi...
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          description: Short-lived JWT access token
+        refreshToken:
+          type: string
+          description: Long-lived refresh token to obtain new access tokens
+      example:
+        accessToken: eyJhbGciOi...
+        refreshToken: eyJhbGciOi...
+
+    # Users
+    UserCreateRequest:
+      type: object
+      required:
+        - email
+        - password
+        - role
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          description: "student | tutor | admin"
+          example: student
+
+    UserUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        bio:
+          type: string
+        timezone:
+          type: string
+          description: IANA timezone string (e.g. Asia/Kolkata)
+
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Unique user ID
+        email:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      example:
+        id: user_12345
+        email: user@example.com
+        name: "Priya Singh"
+        role: student
+        createdAt: "2025-09-02T12:00:00Z"
+
+    # Rooms
+    RoomCreateRequest:
+      type: object
+      required:
+        - name
+        - capacity
+      properties:
+        name:
+          type: string
+          example: "Math - Algebra - Priya & Raj"
+        capacity:
+          type: integer
+          minimum: 1
+          example: 2
+        metadata:
+          type: object
+          description: Arbitrary JSON for app-specific metadata
+
+    RoomUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        capacity:
+          type: integer
+
+    RoomResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        capacity:
+          type: integer
+        participants:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponse'
+        createdAt:
+          type: string
+          format: date-time
+      example:
+        id: room_abc123
+        name: "Math - Algebra - Priya & Raj"
+        capacity: 2
+        participants: []
+        createdAt: "2025-09-02T12:00:00Z"
+
+    # Recording
+    RecordingStartRequest:
+      type: object
+      required:
+        - storageTarget
+      properties:
+        storageTarget:
+          type: string
+          description: "S3|GCS|internal"
+          example: S3
+        options:
+          type: object
+          description: Recorder-specific options (resolution, layout)
+
+    RecordingResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        roomId:
+          type: string
+        status:
+          type: string
+          description: queued|recording|processed|failed
+        startedAt:
+          type: string
+          format: date-time
+        stoppedAt:
+          type: string
+          format: date-time
+        fileUrl:
+          type: string
+      example:
+        id: rec_98765
+        roomId: room_abc123
+        status: processed
+        startedAt: "2025-09-02T12:10:00Z"
+        stoppedAt: "2025-09-02T12:40:00Z"
+        fileUrl: https://storage.lesson-goat.com/rec_98765.mp4
+
+    # Lessons
+    LessonCreateRequest:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        durationMinutes:
+          type: integer
+        tags:
+          type: array
+          items:
+            type: string
+
+    LessonUpdateRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        durationMinutes:
+          type: integer
+
+    LessonResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        durationMinutes:
+          type: integer
+        createdBy:
+          $ref: '#/components/schemas/UserResponse'
+      example:
+        id: lesson_001
+        title: "Algebra - Quadratics"
+        description: "Step-by-step lesson plan covering quadratic equations."
+        durationMinutes: 45
+
+    # Generic error
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Human readable error message
+        code:
+          type: integer
+          description: HTTP status code
+        details:
+          type: object
+          description: Optional machine-readable error details
+      example:
+        error: "Invalid request body"
+        code: 400
+        details:
+          field: "email"
+          message: "email must be a valid email address"
+
+  responses:
+    UnauthorizedError:
+      description: Authentication required or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
